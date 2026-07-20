@@ -133,6 +133,113 @@
         .span-two {
             grid-column: span 2;
         }
+
+        .history-toggle {
+            background: #3498db;
+            color: #fff;
+            grid-column: span 1;
+        }
+
+        .history-toggle:hover {
+            background: #2980b9;
+        }
+
+        .history-panel {
+            background: #1a1a1a;
+            border-radius: 12px;
+            margin-top: 15px;
+            padding: 15px;
+            max-height: 0;
+            overflow: hidden;
+            transition: max-height 0.3s ease, padding 0.3s ease;
+        }
+
+        .history-panel.open {
+            max-height: 300px;
+            padding: 15px;
+            overflow-y: auto;
+        }
+
+        .history-panel::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .history-panel::-webkit-scrollbar-track {
+            background: #2d2d2d;
+            border-radius: 3px;
+        }
+
+        .history-panel::-webkit-scrollbar-thumb {
+            background: #555;
+            border-radius: 3px;
+        }
+
+        .history-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid #3d3d3d;
+        }
+
+        .history-header h3 {
+            color: #888;
+            font-size: 14px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .history-clear-btn {
+            background: none;
+            border: none;
+            color: #e74c3c;
+            font-size: 12px;
+            cursor: pointer;
+            padding: 5px 10px;
+            border-radius: 6px;
+            font-weight: 600;
+            transition: background 0.2s;
+        }
+
+        .history-clear-btn:hover {
+            background: rgba(231, 76, 60, 0.15);
+        }
+
+        .history-entry {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 10px 12px;
+            margin-bottom: 5px;
+            background: #2d2d2d;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        .history-entry:hover {
+            background: #3d3d3d;
+        }
+
+        .history-entry .entry-expr {
+            color: #888;
+            font-size: 13px;
+        }
+
+        .history-entry .entry-result {
+            color: #fff;
+            font-size: 18px;
+            font-weight: bold;
+        }
+
+        .history-empty {
+            color: #555;
+            text-align: center;
+            padding: 20px;
+            font-size: 14px;
+        }
     </style>
 </head>
 <body>
@@ -165,6 +272,14 @@
             <button class="number span-two" onclick="appendNumber('0')">0</button>
             <button class="decimal" onclick="appendDecimal()">.</button>
             <button class="equals" onclick="calculate()">=</button>
+            <button class="history-toggle" onclick="toggleHistory()">📜</button>
+        </div>
+        <div class="history-panel" id="historyPanel">
+            <div class="history-header">
+                <h3>History</h3>
+                <button class="history-clear-btn" onclick="clearHistory()">Clear All</button>
+            </div>
+            <div id="historyList"></div>
         </div>
     </div>
 
@@ -236,7 +351,7 @@
 
         function calculate() {
             try {
-                expression = currentInput;
+                const calcExpression = currentInput;
                 let evalStr = currentInput
                     .replace(/×/g, '*')
                     .replace(/÷/g, '/')
@@ -250,10 +365,14 @@
                     throw new Error('Invalid operation');
                 }
 
-                currentInput = Number.isInteger(result) ? result.toString() : parseFloat(result.toFixed(10)).toString();
-                expression += ' =';
+                const resultStr = Number.isInteger(result) ? result.toString() : parseFloat(result.toFixed(10)).toString();
+                expression = calcExpression + ' =';
+                currentInput = resultStr;
                 shouldResetDisplay = true;
                 updateDisplay();
+
+                // Add to history
+                addEntryToHistory(calcExpression, resultStr);
             } catch (error) {
                 currentInput = 'Error';
                 expression = '';
@@ -262,6 +381,109 @@
                 setTimeout(clearAll, 1500);
             }
         }
+
+        // ========== History Feature ==========
+        let historyEntries = [];
+        let historyVisible = false;
+
+        function loadHistory() {
+            try {
+                const saved = localStorage.getItem('calculatorHistory');
+                if (saved) {
+                    historyEntries = JSON.parse(saved);
+                }
+            } catch (e) {
+                historyEntries = [];
+            }
+        }
+
+        function saveHistory() {
+            try {
+                localStorage.setItem('calculatorHistory', JSON.stringify(historyEntries));
+            } catch (e) {
+                // localStorage might be full or unavailable
+            }
+        }
+
+        function addEntryToHistory(expr, result) {
+            const entry = {
+                id: Date.now(),
+                expression: expr,
+                result: result,
+                timestamp: new Date().toLocaleTimeString()
+            };
+            historyEntries.unshift(entry);
+            // Keep max 50 entries
+            if (historyEntries.length > 50) {
+                historyEntries = historyEntries.slice(0, 50);
+            }
+            saveHistory();
+            renderHistory();
+        }
+
+        function renderHistory() {
+            const list = document.getElementById('historyList');
+            if (!list) return;
+
+            if (historyEntries.length === 0) {
+                list.innerHTML = '<div class="history-empty">No calculations yet</div>';
+                return;
+            }
+
+            list.innerHTML = historyEntries.map(entry => `
+                <div class="history-entry" onclick="loadHistoryEntry(${entry.id})" title="Click to reuse">
+                    <div>
+                        <div class="entry-expr">${escapeHtml(entry.expression)}</div>
+                        <div class="entry-timestamp" style="color:#555;font-size:11px;margin-top:2px;">${escapeHtml(entry.timestamp)}</div>
+                    </div>
+                    <div class="entry-result">= ${escapeHtml(entry.result)}</div>
+                </div>
+            `).join('');
+        }
+
+        function loadHistoryEntry(id) {
+            const entry = historyEntries.find(e => e.id === id);
+            if (entry) {
+                currentInput = entry.result;
+                expression = entry.expression + ' =';
+                shouldResetDisplay = true;
+                updateDisplay();
+                // Close history panel
+                toggleHistory(false);
+            }
+        }
+
+        function toggleHistory(forceState) {
+            const panel = document.getElementById('historyPanel');
+            if (!panel) return;
+
+            if (forceState === true) {
+                panel.classList.add('open');
+                historyVisible = true;
+            } else if (forceState === false) {
+                panel.classList.remove('open');
+                historyVisible = false;
+            } else {
+                historyVisible = !historyVisible;
+                panel.classList.toggle('open');
+            }
+        }
+
+        function clearHistory() {
+            historyEntries = [];
+            saveHistory();
+            renderHistory();
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        // Load history on startup
+        loadHistory();
+        renderHistory();
 
         // Keyboard support
         document.addEventListener('keydown', (e) => {
